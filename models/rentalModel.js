@@ -4,7 +4,7 @@ import { beginTransaction, commitTransaction, rollbackTransaction, execute } fro
 export class RentalModel {
     static async createRentalOrder({
         renterId, startDate, endDate, shippingMethod, receiverName, receiverPhone, fullAddress, 
-        shippingFee, rentalFee, depositFee, totalAmount, items
+        shippingFee, rentalFee, depositFee, totalAmount, items,  voucherId, discountAmount
     }) {
         const connection = await beginTransaction();
         try {
@@ -28,12 +28,32 @@ export class RentalModel {
                     throw new Error(`Sản phẩm (ID: ${item.productId}) đã bị trùng lịch, không thể đặt thêm!`);
                 }
             }
+            if (voucherId) {
+
+                const [alreadyUsed] = await connection.execute(
+                    `SELECT id FROM user_voucher WHERE userId = ? AND voucherId = ? LIMIT 1`,
+                    [renterId, voucherId]
+                );
+                if (alreadyUsed.length > 0) {
+                    throw new Error("Bạn đã sử dụng mã Voucher này cho đơn hàng trước đó rồi!");
+                }
+                const [updateRes] = await connection.execute(
+                    `UPDATE voucher SET quantity = quantity - 1 WHERE id = ? AND quantity > 0`,
+                    [voucherId]
+                );
+                if (updateRes.affectedRows === 0) throw new Error("Voucher đã hết hoặc không hợp lệ!");
+
+                await connection.execute(
+                    `INSERT INTO user_voucher (userId, voucherId) VALUES (?, ?)`,
+                    [renterId, voucherId]
+                );
+            }
             const rentalQuery = `
-                INSERT INTO rentalrequest (renterId, startDate, endDate, status, shippingMethod, receiverName, receiverPhone, fullAddress, rentalFee, depositFee, shippingFee, totalAmount)
-                VALUES (?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?, ?, ?);
+                INSERT INTO rentalrequest (renterId, startDate, endDate, status, shippingMethod, receiverName, receiverPhone, fullAddress, rentalFee, depositFee, shippingFee, totalAmount, voucherId, discountAmount)
+                VALUES (?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             `;
             const [rentalResult] = await connection.execute(rentalQuery, [
-                renterId, startDate, endDate, shippingMethod, receiverName, receiverPhone, fullAddress, rentalFee, depositFee, shippingFee, totalAmount
+                renterId, startDate, endDate, shippingMethod, receiverName, receiverPhone, fullAddress, rentalFee, depositFee, shippingFee, totalAmount, voucherId || null, discountAmount || 0
             ]);
             const rentalRequestId = rentalResult.insertId;
 
@@ -164,7 +184,6 @@ export class RentalModel {
             let newDepositFee = 0;
 
             for (const item of approvedItems) {
-
                 newRentalFee +=
                     Number(item.pricePerDay) *
                     item.quantity *
@@ -174,6 +193,17 @@ export class RentalModel {
                     Number(item.depositAmount) *
                     item.quantity;
             }
+
+            let commissionRate = 0;
+
+            if (newRentalFee < 1000000) {
+                commissionRate = 2.00; 
+            } else if (newRentalFee < 10000000) {
+                commissionRate = 4.00; 
+            } else {
+                commissionRate = 5.00; 
+            }
+            const commissionAmount = newRentalFee * (commissionRate / 100);
 
             const newTotalAmount =
                 newRentalFee +
@@ -225,41 +255,47 @@ export class RentalModel {
             );
 
 
-            const [invoiceResult] = await connection.execute(
-                `
-                INSERT INTO invoice
-                (
-                    rentalId,
-                    startDateSnapshot,
-                    endDateSnapshot,
-                    rentalFee,
-                    depositFee,
-                    shippingFee,
-                    totalAmount,
-                    status
-                )
-                VALUES
-                (
-                    ?,
-                    ?,
-                    ?,
-                    ?,
-                    ?,
-                    ?,
-                    ?,
-                    'Paid'
-                )
-                `,
-                [
-                    rentalRequestId,
-                    startDate,
-                    endDate,
-                    newRentalFee,
-                    newDepositFee,
-                    shippingFee,
-                    newTotalAmount
-                ]
-            );
+           const [invoiceResult] = await connection.execute(
+            `
+            INSERT INTO invoice
+            (
+                rentalId,
+                startDateSnapshot,
+                endDateSnapshot,
+                rentalFee,
+                depositFee,
+                shippingFee,
+                totalAmount,
+                status,
+                commissionRate,    
+                commissionAmount
+            )
+            VALUES
+            (
+                ?,
+                ?,
+                ?,
+                ?,
+                ?,
+                ?,
+                ?,
+                'Paid',
+                ?,
+                ?
+            )
+            `,
+            [
+                rentalRequestId,
+                startDate,
+                endDate,
+                newRentalFee,
+                newDepositFee,
+                shippingFee,
+                newTotalAmount,
+                commissionRate,      
+                commissionAmount
+            ]
+        );
             const [approvedItemsToCopy] = await connection.execute(
                 `SELECT rd.productId, rd.quantity, p.depositAmount, pt.pricePerDay
                 FROM rentalrequestdetail rd
@@ -357,7 +393,9 @@ export class RentalModel {
                 renterId,
                 rentalFee,
                 depositFee,
-                shippingFee
+                shippingFee,
+                discountAmount, 
+                voucherId
             FROM rentalrequest
             WHERE id=?;
             `,
@@ -367,34 +405,24 @@ export class RentalModel {
         if (rentalRows.length === 0)
             throw new Error("Không tìm thấy đơn thuê.");
 
-        const {
-            renterId,
-            rentalFee,
-            depositFee,
-            shippingFee
-        } = rentalRows[0];
+        const { renterId, rentalFee, depositFee, 
+            shippingFee, discountAmount, voucherId } = rentalRows[0];
 
-        const [invoiceRows] = await connection.execute(
-            `
-            SELECT id
-            FROM invoice
-            WHERE rentalId=?;
-            `,
+         const [invoiceRows] = await connection.execute(
+            `SELECT id, commissionAmount FROM invoice WHERE rentalId=?`, 
             [rentalRequestId]
         );
 
         if (invoiceRows.length === 0)
             throw new Error("Không tìm thấy Invoice.");
 
-        const invoiceId = invoiceRows[0].id;
-
+        const { id: invoiceId, commissionAmount } = invoiceRows[0]; 
 
         const totalDueFromRenter =
-            Number(rentalFee)
-            + Number(shippingFee)
+            (Number(rentalFee) + Number(shippingFee) - Number(discountAmount || 0))
             + Number(totalPenaltyFee)
             + Number(compensationAmount);
-
+            
         let refundToRenter =
             Number(depositFee) - totalDueFromRenter;
 
@@ -411,7 +439,8 @@ export class RentalModel {
                 penaltyFee=?,
                 depositRefundAmount=?,
                 totalAmount=?,
-                status='Completed'
+                status='Completed',
+                voucherId=?, discountAmount=?
             WHERE id=?;
             `,
             [
@@ -420,6 +449,8 @@ export class RentalModel {
                 Number(totalPenaltyFee) + Number(compensationAmount),
                 refundToRenter,
                 totalDueFromRenter,
+                voucherId,    
+                discountAmount,
                 invoiceId
             ]
         );
@@ -445,6 +476,7 @@ export class RentalModel {
                 `,
                 [refundToRenter, renterId]
             );
+
 
             await connection.execute(
                 `
@@ -507,6 +539,18 @@ export class RentalModel {
             `,
             [payoutAmount, ownerId]
         );
+
+         if (commissionAmount > 0) {
+            await connection.execute(
+                'UPDATE wallet SET balance = balance - ? WHERE userId = ?',
+                [commissionAmount, ownerId]
+            );
+
+            await connection.execute(
+                'UPDATE wallet SET balance = balance + ? WHERE userId = 6',
+                [commissionAmount]
+            );
+        }
 
         await connection.execute(
             `

@@ -179,19 +179,24 @@ export default class productModel {
         product.tierPricings = pricingRows;
 
         const [attrRows] = await execute(`
-            SELECT a.attributeName, pav.value 
-            FROM productattributevalue pav
-            JOIN attribute a ON pav.attributeId = a.id
-            WHERE pav.productId = ?`, [id]);
+                SELECT 
+                    a.attributeName, 
+                    pav.value, 
+                    au.unitName 
+                FROM productattributevalue pav
+                JOIN attribute a ON pav.attributeId = a.id
+                LEFT JOIN attribute_unit au ON pav.unitId = au.id 
+                WHERE pav.productId = ?`, [id]);
 
-        product.specifications = attrRows.reduce((obj, item) => {
+            product.specifications = attrRows.reduce((obj, item) => {
+            const displayValue = item.unitName ? `${item.value} ${item.unitName}` : item.value;
             if (obj[item.attributeName]) {
                 if (!Array.isArray(obj[item.attributeName])) {
                     obj[item.attributeName] = [obj[item.attributeName]];
                 }
-                obj[item.attributeName].push(item.value);
+                obj[item.attributeName].push(displayValue); 
             } else {
-                obj[item.attributeName] = item.value;
+                obj[item.attributeName] = displayValue;   
             }
             return obj;
         }, {});
@@ -312,10 +317,11 @@ export default class productModel {
                     if (attr.value === null || attr.value === undefined || String(attr.value).trim() === '') {
                         continue; 
                     }
+                    const unitId = attr.unitId || null;
                     await connection.execute(
-                        `INSERT INTO productattributevalue (productId, attributeId, value) VALUES (?, ?, ?)`,
-                        [productId, attr.id, attr.value]
-                    );
+                    `INSERT INTO productattributevalue (productId, attributeId, value, unitId) VALUES (?, ?, ?, ?)`,
+                    [productId, attr.id, String(attr.value).trim(), unitId]
+                );
                 }
             }
             
@@ -692,5 +698,16 @@ export default class productModel {
         const query = "UPDATE product SET status = ?, admin_lock = ? WHERE id = ?";
         const [result] = await execute(query, [status, adminLock, productId]);
         return result.affectedRows > 0;
+    }
+
+    static async getProductCriteria() {
+        try {
+            const query = "SELECT criteria_name, description FROM product_approval_criteria WHERE is_active = TRUE";
+            const [rows] = await execute(query);
+            return rows;
+        } catch (error) {
+            console.error("Lỗi lấy tiêu chí:", error);
+            throw error; 
+        }
     }
 }

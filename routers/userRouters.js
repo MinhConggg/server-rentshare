@@ -12,7 +12,8 @@ import ReviewController from '../controllers/reviewController.js';
 import WishListController from '../controllers/wishlistController.js';
 import ChatController from '../controllers/chatController.js';
 import AdminController from '../controllers/dashboardController.js';
-
+import attributeController from '../controllers/attributeController.js';
+import { VoucherController } from '../controllers/voucherController.js';
 
 const userRouter = Router();
 
@@ -60,6 +61,11 @@ userRouter.patch('/toggle-status', auth, productController.toggleStatus);
 userRouter.post('/chat/get-or-create', auth , ChatController.getOrCreateConversation);
 userRouter.post('/upload-image', auth, ChatController.uploadChatImage);
 userRouter.get('/my-conversations', auth, ChatController.getConversations);
+userRouter.get('/product-criteria', productController.getProductCriteria);
+userRouter.get('/available-voucher', auth, VoucherController.getAvailable);
+userRouter.post('/apply-voucher', auth, VoucherController.applyVoucher); 
+userRouter.get('/attributes/:attributeId/units', attributeController.getUnitsByAttribute);
+
 
 userRouter.get('/products-admin', auth, verifyAdmin, productController.getProducts);
 userRouter.post('/products/approve-admin',auth, verifyAdmin, productController.approveProduct);

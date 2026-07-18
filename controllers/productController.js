@@ -207,4 +207,16 @@ export default class productController {
             res.status(500).json({ success: false, message: error.message });
         }
     }
+
+    static async getProductCriteria(req, res){
+        try {
+            const criteria = await productModel.getProductCriteria(); 
+            if (!criteria || criteria.length === 0) {
+                 return res.status(404).json({ success: false, message: "Không có tiêu chí nào." });
+            }
+            res.status(200).json({ success: true, data: criteria });
+        } catch (error) {
+            res.status(500).json({ success: false, message: error.message });
+        };
+    }
 }
