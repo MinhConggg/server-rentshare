@@ -26,7 +26,9 @@ export default class RentalController {
                 rentalFee,
                 depositFee,
                 totalAmount,
-                items
+                items,
+                voucherId,
+                discountAmount,
             } = req.body;
 
             if (!startDate || !endDate || !shippingMethod || !items || items.length === 0) {
@@ -48,7 +50,9 @@ export default class RentalController {
                 rentalFee: Number(rentalFee || 0),
                 depositFee: Number(depositFee || 0),
                 totalAmount: Number(totalAmount || 0),
-                items
+                items,
+                voucherId,
+                discountAmount
             });
 
             return res.status(201).json({
