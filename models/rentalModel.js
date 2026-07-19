@@ -417,7 +417,6 @@ export class RentalModel {
             throw new Error("Không tìm thấy Invoice.");
 
         const { id: invoiceId, commissionAmount } = invoiceRows[0]; 
-
         const totalDueFromRenter =
             (Number(rentalFee) + Number(shippingFee) - Number(discountAmount || 0))
             + Number(totalPenaltyFee)
@@ -637,7 +636,9 @@ export class RentalModel {
                 r.rentalFee,
                 r.depositFee,
                 r.shippingFee,
-                r.totalAmount
+                r.totalAmount,
+                r.discountAmount, 
+                r.voucherId
             FROM rentalrequest r
             WHERE r.renterId = ?
         `;
