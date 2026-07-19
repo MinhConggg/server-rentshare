@@ -454,6 +454,13 @@ export class RentalModel {
             ]
         );
 
+         if (Number(discountAmount) > 0) {
+            await connection.execute(
+                `UPDATE wallet SET balance = balance - ? WHERE id = 6;`, 
+                [Number(discountAmount)]
+            );
+        }
+
 
         await connection.execute(
             `
